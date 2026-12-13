@@ -1,5 +1,5 @@
 /*
- * Copyright 2002-2021 the original author or authors.
+ * Copyright 2002-2023 the original author or authors.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -133,6 +133,56 @@ public class HandlerMappingIntrospectorTests {
 		if (usePathPatterns) {
 			assertThat(parser.getParsedPatterns()).containsExactly("/path/*", "/p*/*", "/b*/*");
 		}
+	}
+
+	@ParameterizedTest // CVE-2023-20860
+	@ValueSource(booleans = {true, false})
+	void getMatchableWithPatternWithoutLeadingSlash(boolean usePathPatterns) throws Exception {
+
+		GenericWebApplicationContext context = new GenericWebApplicationContext();
+		context.registerBean("mapping", SimpleUrlHandlerMapping.class, () -> {
+			SimpleUrlHandlerMapping mapping = new SimpleUrlHandlerMapping();
+			if (usePathPatterns) {
+				mapping.setPatternParser(new PathPatternParser());
+			}
+			mapping.setUrlMap(Collections.singletonMap("/path/*", new Object()));
+			return mapping;
+		});
+		context.refresh();
+
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/path/123");
+		MatchableHandlerMapping mapping = initIntrospector(context).getMatchableHandlerMapping(request);
+
+		assertThat(mapping).isNotNull();
+		assertThat(mapping.match(request, "**")).isNotNull();
+		assertThat(mapping.match(request, "path/*")).isNotNull();
+		assertThat(mapping.match(request, "path/**")).isNotNull();
+		assertThat(mapping.match(request, "b*/*")).isNull();
+	}
+
+	@ParameterizedTest // CVE-2023-20860
+	@ValueSource(booleans = {true, false})
+	void getMatchableWithRequestMappingAndPatternWithoutLeadingSlash(boolean usePathPatterns) throws Exception {
+
+		GenericWebApplicationContext context = new GenericWebApplicationContext();
+		context.registerBean("mapping", RequestMappingHandlerMapping.class, () -> {
+			RequestMappingHandlerMapping mapping = new RequestMappingHandlerMapping();
+			if (usePathPatterns) {
+				mapping.setPatternParser(new PathPatternParser());
+			}
+			return mapping;
+		});
+		context.registerBean("controller", TestController.class, TestController::new);
+		context.refresh();
+
+		MockHttpServletRequest request = new MockHttpServletRequest("POST", "/path");
+		MatchableHandlerMapping mapping = initIntrospector(context).getMatchableHandlerMapping(request);
+
+		assertThat(mapping).isNotNull();
+		assertThat(mapping.match(request, "**")).isNotNull();
+		assertThat(mapping.match(request, "path")).isNotNull();
+		assertThat(mapping.match(request, "/path")).isNotNull();
+		assertThat(mapping.match(request, "b*")).isNull();
 	}
 
 	@Test
